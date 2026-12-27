@@ -55,6 +55,9 @@ export default async function DashboardPage() {
         <button type="submit">Cerrar sesión</button>
       </form>
       <nav className="links">
+        <Link href="/security" prefetch={false}>
+          Seguridad
+        </Link>
         <Link href="/admin" prefetch={false}>
           Página de administradores
         </Link>

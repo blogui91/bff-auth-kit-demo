@@ -8,16 +8,20 @@ import {
   rateLimitMessage,
   UNAVAILABLE,
 } from "@/form-state";
-import { codeSchema } from "@/schemas";
+import { loginCodeSchema } from "@/schemas";
 
 export async function verifyMfaAction(
   _previous: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const code = codeSchema.safeParse(field(formData, "code"));
+  const code = loginCodeSchema.safeParse(field(formData, "code"));
 
   if (!code.success) {
-    return { fieldErrors: { code: ["El código tiene 6 dígitos."] } };
+    return {
+      fieldErrors: {
+        code: ["Escribe los 6 dígitos, o los 10 si es de recuperación."],
+      },
+    };
   }
 
   const result = await auth.verifyMfa(code.data);

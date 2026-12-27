@@ -8,7 +8,7 @@ export default function MfaPage() {
   return (
     <AuthCard
       title="Verificación en dos pasos"
-      intro="Escribe el código de 6 dígitos de tu app de autenticación."
+      intro="Escribe el código de 6 dígitos de tu app de autenticación. Si no la tienes, usa un código de recuperación."
       links={[{ href: "/login", label: "Volver a entrar" }]}
     >
       <MfaForm />

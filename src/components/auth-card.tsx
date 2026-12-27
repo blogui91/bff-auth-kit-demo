@@ -17,7 +17,7 @@ export function AuthCard({ title, intro, links, children }: AuthCardProps) {
       {links && (
         <nav className="links">
           {links.map(({ href, label }) => (
-            <Link key={href} href={href}>
+            <Link key={href} href={href} prefetch={false}>
               {label}
             </Link>
           ))}

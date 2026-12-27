@@ -20,6 +20,12 @@ const FLOWS = [
     href: "/login",
   },
   {
+    name: "Activar MFA",
+    account: "ana@demo.test, desde Mi sesión > Seguridad",
+    stops: ["Entrar", "Escanear el QR", "Guardar los códigos"],
+    href: "/security",
+  },
+  {
     name: "Contraseña temporal",
     account: "temporal@demo.test",
     stops: ["Entrar", "Cambiar contraseña", "Entrar de nuevo"],
@@ -91,10 +97,17 @@ export default async function HomePage() {
         <h2>Panel del servicio simulado</h2>
         {demo ? (
           <>
-            <h3>Código MFA de mfa@demo.test</h3>
-            <p className="code">{demo.mfaCode ?? "—"}</p>
+            <h3>Códigos MFA</h3>
+            <ul className="inbox">
+              {demo.mfaCodes.map(({ email, code }) => (
+                <li key={email}>
+                  <strong className="code">{code}</strong>
+                  <span className="hint">{email}</span>
+                </li>
+              ))}
+            </ul>
             <p className="hint">
-              Cambia cada 30 segundos. Recarga para ver otro.
+              Cambian cada 30 segundos. Recarga para ver otros.
             </p>
 
             <h3>Correos enviados</h3>

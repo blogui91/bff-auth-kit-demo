@@ -296,6 +296,30 @@ button:disabled {
   margin-top: 20px;
 }
 
+/* Siempre negro sobre blanco: con colores invertidos muchas cámaras fallan. */
+.qr {
+  display: block;
+  width: 220px;
+  margin-inline: auto;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.secret {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.recovery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px 16px;
+  margin: 20px 0 0;
+  padding: 0;
+  font-size: 18px;
+  list-style: none;
+}
+
 .links {
   display: flex;
   flex-wrap: wrap;

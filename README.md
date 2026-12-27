@@ -29,11 +29,28 @@ portada, que hace de correo y de app de autenticación.
 | Renovación, inactividad y cierre | Cualquiera | `proxy.ts` | Sí |
 | Llamar a otra API con el token | Cualquiera | `app/dashboard/page.tsx` | Da el token; la llamada es tuya |
 | Página por rol | `admin@demo.test` | `app/admin/page.tsx` | Dice quién es; el permiso es tuyo |
+| Activar y desactivar MFA | `ana@demo.test` | `actions/security.ts` | No; da el token |
 | Registro con código por correo | Un correo inventado | `actions/signup.ts` | No |
 | Recuperar contraseña | `ana@demo.test` | `actions/forgot-password.ts` | No |
 
-El registro y la recuperación no tocan la sesión: son llamadas normales al servicio, en
-`src/account-service.ts`.
+El registro, la recuperación y la configuración de MFA no abren ni cierran la sesión: son llamadas
+normales al servicio, en `src/account-service.ts`.
+
+### Activar MFA
+
+En **Mi sesión → Seguridad** se confirma la contraseña, se escanea el QR con una app como Google
+Authenticator y se escribe el primer código. Solo entonces queda activo, y se muestran una vez 8
+códigos de recuperación. Tu servicio necesita cuatro operaciones:
+
+| Operación | Qué hace |
+|---|---|
+| `GET /mfa` | Dice si está activo y cuántos códigos de recuperación quedan |
+| `POST /mfa/setup` | Pide la contraseña y devuelve el secreto y la dirección del QR |
+| `POST /mfa/confirm` | Valida el primer código, activa MFA y da los códigos de recuperación |
+| `POST /mfa/disable` | Pide la contraseña y lo desactiva |
+
+El servicio guarda el secreto, nunca la app web. En uno real, además, cífralo y rechaza un código de
+6 dígitos que ya se usó; el simulado no lo hace.
 
 También hay cuentas que muestran cada rechazo: `bloqueada@demo.test`, `limite@demo.test` y
 `sin-verificar@demo.test`. Desde el panel puedes apagar el servicio, revocar las sesiones y
@@ -47,7 +64,7 @@ src/
 ├── auth-backend.ts      cómo se habla con el servicio: login, MFA, renovar…
 ├── auth.ts              createAuth: rutas públicas, tiempos y quién es el usuario
 ├── proxy.ts             protege las rutas
-├── account-service.ts   registro y recuperación
+├── account-service.ts   registro, recuperación y MFA
 ├── service-http.ts      la conexión que comparten los dos
 ├── actions/             Server Actions: validan, llaman y redirigen
 ├── components/          formularios
@@ -84,6 +101,5 @@ la misma carpeta.
 
 ## Qué no incluye
 
-- Alta de MFA desde la app: la cuenta de ejemplo ya lo tiene activado.
 - Entrar con Google u otro proveedor: la librería espera tu propio formulario.
 - Correos reales. Los datos viven en memoria y se borran al reiniciar el servicio.

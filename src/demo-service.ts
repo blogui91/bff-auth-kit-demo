@@ -13,7 +13,7 @@ import { http } from "./service-http";
 
 const stateSchema = z.object({
   outage: z.boolean(),
-  mfaCode: z.string().nullable(),
+  mfaCodes: z.array(z.object({ email: z.string(), code: z.string() })),
   inbox: z.array(
     z.object({
       to: z.string(),

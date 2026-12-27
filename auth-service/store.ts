@@ -1,4 +1,6 @@
 import {
+  createHash,
+  randomBytes,
   randomInt,
   randomUUID,
   scryptSync,
@@ -16,7 +18,10 @@ export type User = {
   password: Buffer;
   role: "admin" | "member";
   verified: boolean;
-  mfaSecret?: string;
+  mfaSecret?: Buffer;
+  // Secreto que espera su primer código. Hasta entonces, MFA sigue apagado.
+  pendingMfa?: { secret: Buffer; expiresAt: number; attempts: number };
+  recoveryCodes: Set<string>; // solo sus hashes
   mustChangePassword?: boolean;
   failedLogins: number;
   // Cuentas de ejemplo que siempre contestan lo mismo.
@@ -48,6 +53,7 @@ export function addUser(
     role: "member",
     verified: true,
     failedLogins: 0,
+    recoveryCodes: new Set(),
     ...data,
     id,
     password: hash(password, id),
@@ -71,6 +77,44 @@ export function setPassword(user: User, password: string): void {
   for (const [token, refresh] of store.refreshTokens) {
     if (refresh.userId === user.id) store.refreshTokens.delete(token);
   }
+}
+
+const hashCode = (code: string) =>
+  createHash("sha256").update(code).digest("hex");
+
+export function startMfa(user: User): Buffer {
+  const secret = randomBytes(20);
+
+  user.pendingMfa = {
+    secret,
+    expiresAt: Date.now() + 10 * 60_000,
+    attempts: 0,
+  };
+
+  return secret;
+}
+
+// Activa MFA y devuelve los códigos de recuperación: es la única vez que se ven.
+export function enableMfa(user: User, secret: Buffer): string[] {
+  const codes = Array.from({ length: 8 }, () =>
+    String(randomInt(10_000_000_000)).padStart(10, "0"),
+  );
+
+  user.mfaSecret = secret;
+  user.pendingMfa = undefined;
+  user.recoveryCodes = new Set(codes.map(hashCode));
+
+  return codes;
+}
+
+export function disableMfa(user: User): void {
+  user.mfaSecret = undefined;
+  user.recoveryCodes.clear();
+}
+
+// Cada código de recuperación sirve una sola vez.
+export function consumeRecoveryCode(user: User, code: string): boolean {
+  return user.recoveryCodes.delete(hashCode(code));
 }
 
 export function userById(id: string): User | undefined {
@@ -132,7 +176,7 @@ export function reset(): void {
   addUser({
     name: "Mía",
     email: "mfa@demo.test",
-    mfaSecret: "secreto-de-ejemplo",
+    mfaSecret: Buffer.from("secreto-de-ejemplo"),
   });
   addUser({
     name: "Teo",

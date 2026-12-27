@@ -141,6 +141,9 @@ const command = (name, body = {}) =>
     method: "POST",
     body: JSON.stringify(body),
   });
+const mfaCode = async (email) =>
+  (await demo()).mfaCodes.find((item) => item.email === email).code;
+const wrongCode = (code) => (code === "000000" ? "111111" : "000000");
 const lastCode = async (email) =>
   (await demo()).inbox.find((mail) => mail.to === email && mail.code).code;
 
@@ -216,16 +219,71 @@ test("MFA: pide el código antes de abrir la sesión", async () => {
   assert.equal(await browser.login("mfa@demo.test"), "/login/mfa");
   assert.equal(await browser.request("/dashboard"), "/login");
 
-  const { mfaCode } = await demo();
-  const wrong = mfaCode === "000000" ? "111111" : "000000";
-
-  await browser.fill("/login/mfa", { code: wrong });
+  await browser.fill("/login/mfa", {
+    code: wrongCode(await mfaCode("mfa@demo.test")),
+  });
   assert.match(browser.html, /Código incorrecto o vencido/);
   assert.equal(
-    await browser.fill("/login/mfa", { code: (await demo()).mfaCode }),
+    await browser.fill("/login/mfa", {
+      code: await mfaCode("mfa@demo.test"),
+    }),
     "/dashboard",
   );
   assert.equal(await browser.request("/dashboard"), 200);
+});
+
+test("Seguridad: activa MFA, entra con recuperación y lo desactiva", async () => {
+  const browser = new Browser();
+  const email = "admin@demo.test";
+  const page = "/security/enable";
+
+  assert.equal(await browser.request("/security"), "/login");
+  await browser.login(email);
+  await browser.request("/security");
+  assert.match(browser.html, /Está desactivada/);
+
+  await browser.fill(page, { password: "Incorrecta#2026" });
+  assert.match(browser.html, /contraseña es incorrecta/);
+  await browser.send(page, { password: PASSWORD });
+
+  const secret = /otpauth:[^"]*secret=([A-Z2-7]{32})/.exec(browser.html)[1];
+
+  // Mientras no se confirme, el login sigue sin pedir código.
+  assert.equal(await new Browser().login(email), "/dashboard");
+
+  const code = await mfaCode(email);
+
+  await browser.send(page, { code: wrongCode(code) });
+  assert.match(browser.html, /Código incorrecto/);
+  assert.ok(browser.html.includes(secret)); // sigue siendo el mismo QR
+  await browser.send(page, { code: await mfaCode(email) });
+
+  const recovery = browser.html.match(/\d{5}-\d{5}/g);
+
+  assert.equal(new Set(recovery).size, 8);
+  await browser.request("/security");
+  assert.match(browser.html, /Está activada/);
+  assert.ok(!browser.html.includes(recovery[0])); // solo se ven una vez
+  assert.equal(await browser.fill(page, { password: PASSWORD }), "/security");
+
+  const other = new Browser();
+
+  assert.equal(await other.login(email), "/login/mfa");
+  assert.equal(
+    await other.fill("/login/mfa", { code: recovery[0] }),
+    "/dashboard",
+  );
+  await other.login(email);
+  await other.fill("/login/mfa", { code: recovery[0] });
+  assert.match(other.html, /Código incorrecto o vencido/); // ya se usó
+
+  await browser.fill("/security", { password: "Incorrecta#2026" });
+  assert.match(browser.html, /contraseña es incorrecta/);
+  assert.equal(
+    await browser.send("/security", { password: PASSWORD }),
+    "/security",
+  );
+  assert.equal(await new Browser().login(email), "/dashboard");
 });
 
 test("contraseña temporal: hay que cambiarla para entrar", async () => {
@@ -265,7 +323,7 @@ test("registro: confirma el correo y luego entra", async () => {
   const code = await lastCode(email);
 
   await browser.send("/signup", {
-    code: code === "000000" ? "111111" : "000000",
+    code: wrongCode(code),
   });
   assert.match(browser.html, /Código incorrecto/);
   assert.equal(

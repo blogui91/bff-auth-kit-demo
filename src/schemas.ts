@@ -16,6 +16,16 @@ export const codeSchema = z
   .transform((value) => value.replace(/\s/g, ""))
   .pipe(z.string().regex(/^\d{6}$/, "El código tiene 6 dígitos."));
 
+// En el login también sirve un código de recuperación, con o sin guion.
+export const loginCodeSchema = z
+  .string()
+  .transform((value) => value.replace(/[\s-]/g, ""))
+  .pipe(z.string().regex(/^(\d{6}|\d{10})$/));
+
+export const passwordSchema = z.object({
+  password: z.string().min(1, "Escribe tu contraseña.").max(256),
+});
+
 export const emailSchema = z.object({ email });
 
 export const loginSchema = z.object({

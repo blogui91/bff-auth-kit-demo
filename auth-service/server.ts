@@ -11,16 +11,20 @@ import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from "jose";
 import {
   addUser,
   consumeCode,
+  consumeRecoveryCode,
+  disableMfa,
+  enableMfa,
   passwordMatches,
   reset,
   sendCode,
   sendMail,
   setPassword,
+  startMfa,
   store,
   type User,
   userById,
 } from "./store.ts";
-import { isValidTotp, totp } from "./totp.ts";
+import { isValidTotp, toBase32, totp } from "./totp.ts";
 
 const PORT = Number(process.env.AUTH_SERVICE_PORT ?? 4000);
 const ISSUER = `http://127.0.0.1:${PORT}`;
@@ -111,6 +115,22 @@ async function userFromBearer(request: IncomingMessage) {
   }
 }
 
+// Para cambiar MFA no basta la sesión abierta: también se pide la contraseña.
+// Los intentos fallidos cuentan junto con los del login.
+function passwordRejection(user: User, password: string): Reply | null {
+  if (user.failedLogins >= MAX_FAILED_LOGINS) return reply(423);
+
+  if (!passwordMatches(user, password)) {
+    user.failedLogins += 1;
+
+    return reply(403);
+  }
+
+  user.failedLogins = 0;
+
+  return null;
+}
+
 const routes: Record<string, Handler> = {
   "GET /.well-known/jwks.json": () => reply(200, jwks),
 
@@ -169,11 +189,87 @@ const routes: Record<string, Handler> = {
 
     challenge.attempts += 1;
 
-    if (!isValidTotp(user.mfaSecret, text(body.code))) return reply(401);
+    const code = text(body.code);
+
+    if (!isValidTotp(user.mfaSecret, code) && !consumeRecoveryCode(user, code))
+      return reply(401);
 
     store.challenges.delete(token);
 
     return openSession(user, challenge.deviceId);
+  },
+
+  async "GET /mfa"(_body, request) {
+    const session = await userFromBearer(request);
+
+    if (!session || session.restricted) return reply(401);
+
+    return reply(200, {
+      enabled: Boolean(session.user.mfaSecret),
+      recovery_codes_left: session.user.recoveryCodes.size,
+    });
+  },
+
+  async "POST /mfa/setup"(body, request) {
+    const session = await userFromBearer(request);
+
+    if (!session || session.restricted) return reply(401);
+
+    const { user } = session;
+
+    if (user.mfaSecret) return reply(409);
+
+    const rejection = passwordRejection(user, text(body.password));
+
+    if (rejection) return rejection;
+
+    const secret = toBase32(startMfa(user));
+    const label = encodeURIComponent(`Demo:${user.email}`);
+
+    return reply(200, {
+      secret,
+      otpauth_uri: `otpauth://totp/${label}?secret=${secret}&issuer=Demo`,
+    });
+  },
+
+  // MFA se activa aquí, cuando el primer código demuestra que la app quedó bien.
+  async "POST /mfa/confirm"(body, request) {
+    const session = await userFromBearer(request);
+
+    if (!session || session.restricted) return reply(401);
+
+    const { user } = session;
+    const pending = user.pendingMfa;
+
+    if (!pending || pending.expiresAt < Date.now() || pending.attempts >= 5) {
+      return reply(409);
+    }
+
+    pending.attempts += 1;
+
+    if (!isValidTotp(pending.secret, text(body.code))) return reply(400);
+
+    const codes = enableMfa(user, pending.secret);
+
+    sendMail(user.email, "Activaste la verificación en dos pasos");
+
+    return reply(200, { recovery_codes: codes });
+  },
+
+  async "POST /mfa/disable"(body, request) {
+    const session = await userFromBearer(request);
+
+    if (!session || session.restricted) return reply(401);
+
+    const { user } = session;
+    const rejection = passwordRejection(user, text(body.password));
+
+    if (rejection) return rejection;
+
+    disableMfa(user);
+    sendMail(user.email, "Desactivaste la verificación en dos pasos");
+
+    return reply(204);
   },
 
   "POST /refresh"(body) {
@@ -293,12 +389,16 @@ const routes: Record<string, Handler> = {
   // --- Panel de la demo. Un servicio real no tendría nada de esto. ---
 
   "GET /demo/state": () => {
-    const mfaUser = store.users.get("mfa@demo.test");
+    const mfaCodes = [...store.users.values()].flatMap((user) => {
+      const secret = user.mfaSecret ?? user.pendingMfa?.secret;
+
+      return secret ? [{ email: user.email, code: totp(secret) }] : [];
+    });
 
     return reply(200, {
       outage: store.outage,
       inbox: store.inbox,
-      mfaCode: mfaUser?.mfaSecret ? totp(mfaUser.mfaSecret) : null,
+      mfaCodes,
     });
   },
   "POST /demo/outage"(body) {
